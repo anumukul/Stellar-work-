@@ -1,4 +1,4 @@
-# Kubernetes Deployment with Helm
+# Kubernetes Deployment with Helm 
 
 This guide explains how to deploy StellarWork on a Kubernetes cluster using the included Helm chart.
 
