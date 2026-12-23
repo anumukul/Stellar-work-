@@ -49,6 +49,9 @@ describe("Security Headers Configuration", () => {
       expect(headersMap.get("Referrer-Policy")).toBe(
         "strict-origin-when-cross-origin",
       );
+      expect(headersMap.get("Permissions-Policy")).toBe(
+        "accelerometer=(), autoplay=(self), camera=(self), display-capture=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(self), payment=(), usb=(), xr-spatial-tracking=()",
+      );
       expect(headersMap.get("Strict-Transport-Security")).toBe(
         "max-age=63072000; includeSubDomains; preload",
       );
