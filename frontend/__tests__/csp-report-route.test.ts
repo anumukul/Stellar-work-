@@ -59,6 +59,25 @@ describe("CSP Report Ingestion Route Handler", () => {
     );
   });
 
+  it("accepts up to 100 reports and rejects larger batches without processing them", async () => {
+    const recordSpy = vi.spyOn(metrics, "recordCspViolation");
+    const report = { "effective-directive": "script-src" };
+    const request = (count: number) =>
+      new Request("https://example.com/api/csp-report", {
+        method: "POST",
+        headers: { "x-real-ip": "192.0.2.42" },
+        body: JSON.stringify(Array.from({ length: count }, () => report)),
+      });
+
+    const withinLimit = await POST(request(100));
+    expect(withinLimit.status).toBe(204);
+    expect(recordSpy).toHaveBeenCalledTimes(100);
+
+    const oversized = await POST(request(101));
+    expect(oversized.status).toBe(413);
+    expect(recordSpy).toHaveBeenCalledTimes(100);
+  });
+
   it("redacts and truncates URI fields in opt-in debug logs", async () => {
     const originalDebug = process.env.CSP_REPORT_DEBUG;
     process.env.CSP_REPORT_DEBUG = "true";
