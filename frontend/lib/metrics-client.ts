@@ -5,13 +5,18 @@ import { createMetricsClient } from "./metrics-manager";
 const ENDPOINT = "/api/metrics";
 
 export type MetricSample =
-  | { type: "web_vital"; metric: "lcp" | "inp" | "fcp" | "ttfb"; value: number; path: string }
+  | {
+      type: "web_vital";
+      metric: "lcp" | "inp" | "fcp" | "ttfb";
+      value: number;
+      path: string;
+    }
   | { type: "cls"; value: number; path: string }
   | { type: "page_view"; path: string }
   | {
       type: "contract_tx";
       method: string;
-      outcome: "success" | "error";
+      outcome: "success" | "pending" | "error" | "unknown";
       network: string;
       durationMs?: number;
       callType?: "read" | "write";
@@ -33,33 +38,23 @@ export type MetricSample =
       path: string;
     };
 
-let queue: MetricSample[] = [];
-let timer: ReturnType<typeof setTimeout> | null = null;
-
 function enabled(): boolean {
-  return typeof window !== "undefined" && process.env.NEXT_PUBLIC_METRICS_ENABLED !== "false";
+  return (
+    typeof window !== "undefined" &&
+    process.env.NEXT_PUBLIC_METRICS_ENABLED !== "false"
+  );
 }
-
-export function flushMetrics() {
-  if (!enabled()) {
-    resetMetricsClient();
-    return;
-  }
-
-  if (timer) {
-    clearTimeout(timer);
-    timer = null;
-  }
-  if (queue.length === 0) return;
-
-  const payload = JSON.stringify({ samples: queue });
-  queue = [];
 
 function sendMetrics(samples: MetricSample[]) {
   const payload = JSON.stringify({ samples });
   try {
     // sendBeacon survives page unload; fetch covers browsers without it.
-    if (navigator.sendBeacon?.(ENDPOINT, new Blob([payload], { type: "application/json" }))) {
+    if (
+      navigator.sendBeacon?.(
+        ENDPOINT,
+        new Blob([payload], { type: "application/json" }),
+      )
+    ) {
       return;
     }
   } catch {
@@ -73,13 +68,8 @@ function sendMetrics(samples: MetricSample[]) {
   }).catch(() => undefined);
 }
 
-export function reportSample(sample: MetricSample) {
-  if (!enabled()) {
-    resetMetricsClient();
-    return;
-  }
 const metricsClient = createMetricsClient<MetricSample>({
-  isEnabled: () => typeof window !== "undefined" && process.env.NEXT_PUBLIC_METRICS_ENABLED !== "false",
+  isEnabled: enabled,
   send: sendMetrics,
 });
 
@@ -88,12 +78,19 @@ export const reportSample = metricsClient.report;
 
 export function reportContractTx(
   method: string,
-  outcome: "success" | "error",
+  outcome: "success" | "pending" | "error" | "unknown",
   network: string,
   durationMs?: number,
   callType: "read" | "write" = "write",
 ) {
-  reportSample({ type: "contract_tx", method, outcome, network, durationMs, callType });
+  reportSample({
+    type: "contract_tx",
+    method,
+    outcome,
+    network,
+    durationMs,
+    callType,
+  });
 }
 
 export function reportRpcError(kind: string, network: string) {
@@ -109,19 +106,17 @@ export function reportSessionPing() {
 }
 
 /** Drop queued metrics and cancel a pending flush without sending anything. */
-export function resetMetricsClient(): void {
-  if (timer !== null) clearTimeout(timer);
-  timer = null;
-  queue = [];
-}
+export const resetMetricsClient = metricsClient.reset;
 
 /** Buckets a thrown value into a coarse, low-cardinality error kind. */
 export function classifyError(error: unknown): string {
   const message = error instanceof Error ? error.message : String(error);
   const lower = message.toLowerCase();
-  if (lower.includes("timed out") || lower.includes("timeout")) return "timeout";
+  if (lower.includes("timed out") || lower.includes("timeout"))
+    return "timeout";
   if (lower.includes("simulation")) return "simulation";
   if (lower.includes("network") || lower.includes("fetch")) return "network";
-  if (lower.includes("connect freighter") || lower.includes("user declined")) return "wallet";
+  if (lower.includes("connect freighter") || lower.includes("user declined"))
+    return "wallet";
   return "other";
 }
