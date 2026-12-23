@@ -3,7 +3,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import MetricsReporter from "@/components/MetricsReporter";
 import { createMetricsClient } from "@/lib/metrics-manager";
 
-vi.mock("next/navigation", () => ({ usePathname: () => "/sample" }));
+const { mockUsePathname } = vi.hoisted(() => ({
+  mockUsePathname: vi.fn<() => string>(() => "/sample"),
+}));
+
+vi.mock("next/navigation", () => ({ usePathname: () => mockUsePathname() }));
 
 describe("isolated metrics clients", () => {
   afterEach(() => vi.useRealTimers());
@@ -41,9 +45,25 @@ describe("isolated metrics clients", () => {
 
 describe("metrics lifecycle", () => {
   afterEach(() => {
+    mockUsePathname.mockReturnValue("/sample");
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
     vi.restoreAllMocks();
+  });
+
+  it("keeps the session ping interval when the pathname changes", () => {
+    const setIntervalSpy = vi.spyOn(window, "setInterval");
+    const { rerender, unmount } = render(<MetricsReporter />);
+    const pingIntervals = () =>
+      setIntervalSpy.mock.calls.filter(([, delay]) => delay === 30_000);
+
+    expect(pingIntervals()).toHaveLength(1);
+
+    mockUsePathname.mockReturnValue("/next");
+    rerender(<MetricsReporter />);
+
+    expect(pingIntervals()).toHaveLength(1);
+    unmount();
   });
 
   it("flushes through pagehide even without PerformanceObserver, without resending on hidden", () => {

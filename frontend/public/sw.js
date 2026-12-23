@@ -144,6 +144,10 @@ async function networkFirst(request) {
   try {
     const response = await fetch(request);
     await updateCache(request, response);
+    if (isCacheableResponse(response)) {
+      const cache = await caches.open(CACHE_NAME);
+      cache.put(request, response.clone());
+    }
     return response;
   } catch {
     const cached = await readCache(request);
@@ -163,6 +167,10 @@ async function cacheFirst(request) {
   try {
     const response = await fetch(request);
     await updateCache(request, response);
+    if (isCacheableResponse(response)) {
+      const cache = await caches.open(CACHE_NAME);
+      cache.put(request, response.clone());
+    }
     return response;
   } catch {
     if (request.mode === "navigate") {
@@ -175,4 +183,12 @@ async function cacheFirst(request) {
     }
     return new Response("Offline", { status: 503 });
   }
+}
+
+function isCacheableResponse(response) {
+  return (
+    response.ok &&
+    response.status !== 206 &&
+    (response.type === "basic" || response.type === "cors")
+  );
 }

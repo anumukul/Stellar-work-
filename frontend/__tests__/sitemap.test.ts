@@ -1,9 +1,26 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const mockHeaders = vi.hoisted(() => vi.fn());
+
+vi.mock("next/headers", () => ({
+  headers: mockHeaders,
+}));
+
 import sitemap from "../app/sitemap";
 
 describe("sitemap", () => {
-  it("includes every public static route with stable source dates", () => {
-    const entries = sitemap();
+  beforeEach(() => {
+    vi.stubEnv("NEXT_PUBLIC_BASE_URL", "https://sitemap.fixture.test");
+    mockHeaders.mockResolvedValue(new Headers());
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.clearAllMocks();
+  });
+
+  it("includes every public static route with stable source dates", async () => {
+    const entries = await sitemap();
 
     expect(entries.map((entry) => new URL(entry.url).pathname)).toEqual([
       "/",
@@ -21,8 +38,8 @@ describe("sitemap", () => {
     );
   });
 
-  it("does not include private routes", () => {
-    const paths = sitemap().map((entry) => new URL(entry.url).pathname);
+  it("does not include private routes", async () => {
+    const paths = (await sitemap()).map((entry) => new URL(entry.url).pathname);
 
     expect(paths).not.toContain("/dashboard");
     expect(paths).not.toContain("/admin");

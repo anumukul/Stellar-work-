@@ -145,8 +145,10 @@ curl -X POST http://localhost:9090/-/reload
 
 The app's CSP report limiter is **best-effort and process-local**. Each running
 instance tracks up to 1,000 active client windows independently (120 requests
-per minute per client); a restart clears the counters. It is not a
-deployment-wide quota on serverless or replicated hosting.
+per minute per client); each request accepts at most 100 reports and larger
+batches receive HTTP 413. The request body is also limited to 16 KB. A restart
+clears the counters. It is not a deployment-wide quota on serverless or
+replicated hosting.
 
 For production, configure a shared rate-limit rule at your load balancer, CDN,
 or API gateway for `POST /api/csp-report`; use the ingress's verified client

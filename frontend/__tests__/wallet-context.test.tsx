@@ -126,6 +126,21 @@ describe("WalletProvider", () => {
     expect(localStorage.getItem(AUTO_KEY)).toBeNull();
   });
 
+  it("clears stale persistence when auto-reconnect rejects", async () => {
+    optIn();
+    mockGetPublicKey.mockRejectedValue(new Error("extension unavailable"));
+
+    render(
+      <WalletProvider>
+        <WalletProbe />
+      </WalletProvider>,
+    );
+
+    await waitFor(() => expect(localStorage.getItem(ACCOUNT_KEY)).toBeNull());
+    expect(localStorage.getItem(AUTO_KEY)).toBeNull();
+    expect(screen.getByTestId("wallet")).toHaveTextContent("none");
+  });
+
   it("clears expired consent without asking the wallet to reconnect", () => {
     optIn(ADDRESS, Date.now() - 25 * 60 * 60 * 1000);
     render(<WalletProvider><WalletProbe /></WalletProvider>);
