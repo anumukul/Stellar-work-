@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import * as Sentry from "@sentry/nextjs";
 
 export default function ServiceWorkerRegistration() {
   useEffect(() => {
@@ -9,8 +10,19 @@ export default function ServiceWorkerRegistration() {
     }
     navigator.serviceWorker
       .register("/sw.js")
-      .catch(() => {
-        // Service worker registration fails silently in dev mode
+      .catch((error: unknown) => {
+        if (process.env.NODE_ENV === "production") {
+          Sentry.captureException(error, {
+            level: "warning",
+            tags: {
+              component: "ServiceWorkerRegistration",
+              operation: "register",
+            },
+          });
+          return;
+        }
+
+        console.warn("Service worker registration failed:", error);
       });
   }, []);
 
