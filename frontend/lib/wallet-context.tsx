@@ -156,8 +156,10 @@ export function WalletProvider({ children }: { children: ReactNode }) {
         clearPersistedWalletSession();
         return;
       }
+      const nextNetwork = await getWalletNetwork();
+      if (cancelled) return;
       setWallet(key);
-      await refreshWalletNetwork();
+      setWalletNetwork(nextNetwork);
     }).catch(() => {
       if (!cancelled) clearPersistedWalletSession();
     });
