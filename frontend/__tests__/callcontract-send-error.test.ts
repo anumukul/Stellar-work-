@@ -113,6 +113,7 @@ describe("callContract sendTransaction error path", () => {
 
   afterEach(() => {
     vi.unstubAllEnvs();
+    vi.useRealTimers();
   });
 
   it.each(["SUCCESS", "PENDING", "DUPLICATE"])(
@@ -185,6 +186,27 @@ describe("callContract sendTransaction error path", () => {
 
     expect(result).toEqual({ status: "SUCCESS", hash: "TX_HASH_OK", data: 17n });
   });
+
+  it("stops polling and rejects promptly when the signal is aborted", async () => {
+    vi.useFakeTimers();
+    sendTransaction.mockResolvedValue({ status: "PENDING", hash: "TX_HASH_PENDING" });
+    getTransaction.mockReturnValue(new Promise<void>(() => undefined));
+
+    const controller = new AbortController();
+    const result = callContract("CCONTRACT", "post_job", [], {
+      signal: controller.signal,
+      pollTimeout: 30000,
+    });
+
+    await vi.waitFor(() => expect(sendTransaction).toHaveBeenCalledTimes(1));
+    await vi.advanceTimersByTimeAsync(3000);
+    await vi.waitFor(() => expect(getTransaction).toHaveBeenCalledTimes(1));
+    controller.abort();
+
+    await expect(result).rejects.toMatchObject({ name: "AbortError" });
+    expect(getTransaction).toHaveBeenCalledTimes(1);
+  });
+
   it("does not call signTransaction when simulation itself errors", async () => {
     isSimulationError.mockReturnValue(true);
     simulateTransaction.mockResolvedValue({ error: "sim failed" });

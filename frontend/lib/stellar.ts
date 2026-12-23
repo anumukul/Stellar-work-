@@ -265,7 +265,11 @@ export async function callContract(
   contractId: string,
   method: string,
   args: xdr.ScVal[],
-  options?: { readOnly?: boolean; pollTimeout?: number },
+  options?: {
+    readOnly?: boolean;
+    pollTimeout?: number;
+    signal?: AbortSignal;
+  },
 ): Promise<TransactionResult> {
   const network = getActiveNetwork();
   const startedAt = Date.now();
@@ -422,7 +426,7 @@ async function submitWriteContract(
   contractId: string,
   method: string,
   args: xdr.ScVal[],
-  options?: { pollTimeout?: number },
+  options?: { pollTimeout?: number; signal?: AbortSignal },
 ): Promise<TransactionResult> {
   // ── Origin and network validation (wallet signing origin issue) ─────────
   // Run before any RPC or wallet interaction so a bad state is caught early
@@ -561,8 +565,13 @@ async function submitWriteContract(
     const startTime = Date.now();
 
     while (Date.now() - startTime < pollTimeout) {
-      await new Promise((resolve) => setTimeout(resolve, pollInterval));
-      const txStatus = await server.getTransaction(sent.hash);
+      await waitForPollInterval(pollInterval, options?.signal);
+      throwIfAborted(options?.signal);
+      const txStatus = await waitForAbort(
+        server.getTransaction(sent.hash),
+        options?.signal,
+      );
+      throwIfAborted(options?.signal);
 
       if (txStatus.status === rpc.Api.GetTransactionStatus.SUCCESS) {
         recordRecentContractInteraction({
@@ -626,7 +635,11 @@ async function invokeContract(
   contractId: string,
   method: string,
   args: xdr.ScVal[],
-  options?: { readOnly?: boolean; pollTimeout?: number },
+  options?: {
+    readOnly?: boolean;
+    pollTimeout?: number;
+    signal?: AbortSignal;
+  },
 ): Promise<TransactionResult> {
   const operationLabel = `${options?.readOnly ? "read" : "write"}:${method}`;
 
@@ -645,6 +658,73 @@ async function invokeContract(
     operationLabel,
     { readOnly: false, contractId, method, args, network: getActiveNetwork() },
   );
+}
+
+function abortReason(signal: AbortSignal): unknown {
+  return (
+    signal.reason ?? new DOMException("The operation was aborted.", "AbortError")
+  );
+}
+
+function throwIfAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) throw abortReason(signal);
+}
+
+function waitForPollInterval(
+  milliseconds: number,
+  signal?: AbortSignal,
+): Promise<void> {
+  if (!signal) {
+    return new Promise((resolve) => setTimeout(resolve, milliseconds));
+  }
+
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) {
+      reject(abortReason(signal));
+      return;
+    }
+
+    const cleanup = () => signal.removeEventListener("abort", onAbort);
+    const timer = setTimeout(() => {
+      cleanup();
+      resolve();
+    }, milliseconds);
+    const onAbort = () => {
+      clearTimeout(timer);
+      cleanup();
+      reject(abortReason(signal));
+    };
+
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+function waitForAbort<T>(
+  operation: Promise<T>,
+  signal?: AbortSignal,
+): Promise<T> {
+  if (!signal) return operation;
+  if (signal.aborted) return Promise.reject(abortReason(signal));
+
+  return new Promise((resolve, reject) => {
+    const cleanup = () => signal.removeEventListener("abort", onAbort);
+    const onAbort = () => {
+      cleanup();
+      reject(abortReason(signal));
+    };
+
+    signal.addEventListener("abort", onAbort, { once: true });
+    operation.then(
+      (value) => {
+        cleanup();
+        resolve(value);
+      },
+      (error: unknown) => {
+        cleanup();
+        reject(error);
+      },
+    );
+  });
 }
 
 export function decodeScVal<T = unknown>(value: xdr.ScVal): T {
