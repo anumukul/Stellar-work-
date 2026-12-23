@@ -17,7 +17,7 @@ const STORAGE_KEY = "stellarwork:notifications";
 const PREFS_KEY = "stellarwork:notif-prefs";
 const POLL_INTERVAL = 30000;
 
-type NotificationContextValue = {
+export type NotificationContextValue = {
   notifications: Notification[];
   unreadCount: number;
   persistenceUnavailable: boolean;
@@ -27,6 +27,8 @@ type NotificationContextValue = {
   preferences: NotificationPreferences;
   setPreference: (event: NotificationEvent, enabled: boolean) => void;
   clearNotifications: () => void;
+  trackJob: (jobId: number, status: JobStatus) => void;
+  untrackJob: (jobId: number) => void;
 };
 
 const DEFAULT_PREFS: NotificationPreferences = {
@@ -305,7 +307,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
   );
 }
 
-export function useNotifications() {
+export function useNotifications(): NotificationContextValue {
   const context = useContext(NotificationContext);
   if (!context) {
     throw new Error("useNotifications must be used within a NotificationProvider");
