@@ -51,8 +51,10 @@ self.addEventListener("fetch", (event) => {
 async function networkFirst(request) {
   try {
     const response = await fetch(request);
-    const cache = await caches.open(CACHE_NAME);
-    cache.put(request, response.clone());
+    if (isCacheableResponse(response)) {
+      const cache = await caches.open(CACHE_NAME);
+      cache.put(request, response.clone());
+    }
     return response;
   } catch {
     const cached = await caches.match(request);
@@ -68,8 +70,10 @@ async function cacheFirst(request) {
   if (cached) return cached;
   try {
     const response = await fetch(request);
-    const cache = await caches.open(CACHE_NAME);
-    cache.put(request, response.clone());
+    if (isCacheableResponse(response)) {
+      const cache = await caches.open(CACHE_NAME);
+      cache.put(request, response.clone());
+    }
     return response;
   } catch {
     if (request.mode === "navigate") {
@@ -77,4 +81,12 @@ async function cacheFirst(request) {
     }
     return new Response("Offline", { status: 503 });
   }
+}
+
+function isCacheableResponse(response) {
+  return (
+    response.ok &&
+    response.status !== 206 &&
+    (response.type === "basic" || response.type === "cors")
+  );
 }
