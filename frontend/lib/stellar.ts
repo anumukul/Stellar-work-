@@ -26,9 +26,14 @@ import {
   getNetworkConfig,
 } from "@/lib/network-config";
 import { recordRecentContractInteraction } from "@/lib/recent-contract-interactions";
-import { classifyError, reportContractTx, reportRpcError } from "@/lib/metrics-client";
+import {
+  classifyError,
+  reportContractTx,
+  reportRpcError,
+} from "@/lib/metrics-client";
 import * as Sentry from "@sentry/nextjs";
 import { contractErrorFor, describeContractError } from "./contract-errors";
+import { contractTxOutcomeForStatus } from "./contract-outcome";
 import { TransactionVerifier } from "@/lib/transaction-verifier";
 import { guardSigningRequest } from "@/lib/signing-origin-validator";
 import {
@@ -65,7 +70,8 @@ export function normalizeFreighterNetwork(
 
   if (networkPassphrase) {
     const match = (["testnet", "futurenet", "mainnet"] as const).find(
-      (candidate) => getNetworkConfig(candidate).passphrase === networkPassphrase,
+      (candidate) =>
+        getNetworkConfig(candidate).passphrase === networkPassphrase,
     );
     if (match) return match;
   }
@@ -85,7 +91,10 @@ export async function getWalletNetwork(): Promise<StellarNetwork | null> {
 }
 
 export function watchWalletNetworkChanges(
-  onChange: (snapshot: { address: string; network: StellarNetwork | null }) => void,
+  onChange: (snapshot: {
+    address: string;
+    network: StellarNetwork | null;
+  }) => void,
 ): () => void {
   if (typeof window === "undefined") {
     return () => undefined;
@@ -107,7 +116,8 @@ export function getConfiguredNetwork(): StellarNetwork | null {
   return getExplicitNetwork();
 }
 
-const getNetworkPassphrase = () => getNetworkConfig(getActiveNetwork()).passphrase;
+const getNetworkPassphrase = () =>
+  getNetworkConfig(getActiveNetwork()).passphrase;
 
 /** The active network used by RPC, Horizon, passphrase and contract links. */
 export const getNetwork = getActiveNetwork;
@@ -154,7 +164,9 @@ export async function getNativeBalance(publicKey: string): Promise<string> {
     const horizonUrl = getNetworkConfig(getActiveNetwork()).horizonUrl;
     const server = new Horizon.Server(horizonUrl);
     const account = await server.loadAccount(publicKey);
-    const nativeBalance = account.balances.find((b) => b.asset_type === "native");
+    const nativeBalance = account.balances.find(
+      (b) => b.asset_type === "native",
+    );
     return nativeBalance ? nativeBalance.balance : "0";
   } catch (e) {
     console.error("Error fetching balance:", e);
@@ -173,22 +185,47 @@ export async function signTransaction(xdrValue: string): Promise<string> {
 }
 
 // Public, source-independent escrow reads need no wallet or account lookup.
-const PUBLIC_READ_SOURCE = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
+const PUBLIC_READ_SOURCE =
+  "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
 const PUBLIC_READ_METHODS = new Set([
-  "get_completed_jobs_count", "get_desc_payload_max", "get_swap_quote", "get_fees",
-  "get_token_active_escrow_count", "get_allowed_tokens", "get_user_profile_summary",
-  "is_token_allowed", "get_native_token", "get_job_escrow_balance", "get_job",
-  "get_jobs_batch", "get_jobs_by_category", "get_job_count", "get_description_cid",
-  "get_milestones", "is_whitelist_mode_enabled", "is_blacklisted", "is_whitelisted",
-  "is_trusted_forwarder", "get_job_status_counts", "get_platform_fee",
-  "get_job_version", "get_job_views", "get_certificates", "get_certificate_count",
+  "get_completed_jobs_count",
+  "get_desc_payload_max",
+  "get_swap_quote",
+  "get_fees",
+  "get_token_active_escrow_count",
+  "get_allowed_tokens",
+  "get_user_profile_summary",
+  "is_token_allowed",
+  "get_native_token",
+  "get_job_escrow_balance",
+  "get_job",
+  "get_jobs_batch",
+  "get_jobs_by_category",
+  "get_job_count",
+  "get_description_cid",
+  "get_milestones",
+  "is_whitelist_mode_enabled",
+  "is_blacklisted",
+  "is_whitelisted",
+  "is_trusted_forwarder",
+  "get_job_status_counts",
+  "get_platform_fee",
+  "get_job_version",
+  "get_job_views",
+  "get_certificates",
+  "get_certificate_count",
 ]);
 const ADMIN_READ_METHODS = new Set([
-  "admin_get_all_jobs", "admin_get_job_count", "admin_get_jobs_by_status",
+  "admin_get_all_jobs",
+  "admin_get_job_count",
+  "admin_get_jobs_by_status",
 ]);
 
 /** Re-process locally queued failed contract writes (FE-186). */
-export async function retryQueuedWrites(): Promise<{ succeeded: number; failed: number }> {
+export async function retryQueuedWrites(): Promise<{
+  succeeded: number;
+  failed: number;
+}> {
   const queue = loadFailedWriteQueue();
   let succeeded = 0;
   let failed = 0;
@@ -251,16 +288,22 @@ export async function callContract(
     async (span) => {
       try {
         const result = await invokeContract(contractId, method, args, options);
-        const outcome = result.status === "ERROR" ? "error" : "success";
+        const outcome = contractTxOutcomeForStatus(result.status);
 
-        // Record the outcome on the span so Sentry's Performance view can
-        // filter/aggregate by success vs error without needing a separate alert.
+        // Record the explicit response outcome; pending or unfamiliar statuses
+        // must never be counted as successful transactions.
         span.setAttributes({
           "stellar.outcome": outcome,
           "stellar.duration_ms": Date.now() - startedAt,
         });
 
-        reportContractTx(method, outcome, network, Date.now() - startedAt, callType);
+        reportContractTx(
+          method,
+          outcome,
+          network,
+          Date.now() - startedAt,
+          callType,
+        );
         return result;
       } catch (error) {
         const kind = classifyError(error);
@@ -273,7 +316,13 @@ export async function callContract(
         span.setStatus({ code: 2 /* ERROR */ });
 
         reportRpcError(kind, network);
-        reportContractTx(method, "error", network, Date.now() - startedAt, callType);
+        reportContractTx(
+          method,
+          "error",
+          network,
+          Date.now() - startedAt,
+          callType,
+        );
         throw error;
       }
     },
@@ -299,10 +348,17 @@ async function resolveReadSource(
   if (!source) throw new Error("Connect Freighter before calling contract.");
   const walletNetwork = await getWalletNetwork();
   if (walletNetwork !== appNetwork) {
-    throw new Error("Switch your wallet to the selected network to simulate this read.");
+    throw new Error(
+      "Switch your wallet to the selected network to simulate this read.",
+    );
   }
-  if (ADMIN_READ_METHODS.has(method) && (!args[0] || scValToNative(args[0]) !== source)) {
-    throw new Error("Use the connected account as the administrator for this read.");
+  if (
+    ADMIN_READ_METHODS.has(method) &&
+    (!args[0] || scValToNative(args[0]) !== source)
+  ) {
+    throw new Error(
+      "Use the connected account as the administrator for this read.",
+    );
   }
   return source;
 }
@@ -335,14 +391,18 @@ async function simulateReadContract(
   }
 
   if (!rpc.Api.isSimulationSuccess(simulation)) {
-    const metadata = simulation && typeof simulation === "object"
-      ? simulation as unknown as Record<string, unknown>
-      : {};
+    const metadata =
+      simulation && typeof simulation === "object"
+        ? (simulation as unknown as Record<string, unknown>)
+        : {};
     const restoreRequired = metadata.restorePreamble != null;
     const latestLedger = metadata.latestLedger;
-    const ledger = typeof latestLedger === "number" && Number.isSafeInteger(latestLedger) && latestLedger > 0
-      ? ` (ledger ${latestLedger})`
-      : "";
+    const ledger =
+      typeof latestLedger === "number" &&
+      Number.isSafeInteger(latestLedger) &&
+      latestLedger > 0
+        ? ` (ledger ${latestLedger})`
+        : "";
     // Do not expose raw SDK results, authorization XDR, inputs, or diagnostic events.
     return {
       status: "ERROR",
@@ -420,49 +480,56 @@ async function submitWriteContract(
     throw new Error(simulation.error);
   }
 
-    const assembled = rpc.assembleTransaction(tx, simulation).build();
-    const prepared = await server.prepareTransaction(assembled);
+  const assembled = rpc.assembleTransaction(tx, simulation).build();
+  const prepared = await server.prepareTransaction(assembled);
 
-    // ── Transaction signature verification (Issue #855) ────────────────
-    // Capture the pre-sign state, then verify the wallet-signed XDR matches
-    // before allowing it to reach the network. Blocking mismatches throw here;
-    // the caller's existing error handling surfaces them to the user.
-    // Field access is defensive: a prepared Transaction always carries these,
-    // but we treat any missing field as "unknown" (skip) rather than crash.
-    const preparedOps = prepared.operations ?? [];
-    const intent = {
-      sourceAccount: prepared.source ?? "",
-      fee: prepared.fee ?? "0",
-      operationCount: preparedOps.length,
-      operationTypes: preparedOps.map((op) => op.type),
-      timebounds: prepared.timeBounds
-        ? {
-            minTime: String(prepared.timeBounds.minTime),
-            maxTime: String(prepared.timeBounds.maxTime),
-          }
-        : null,
-    };
+  // ── Transaction signature verification (Issue #855) ────────────────
+  // Capture the pre-sign state, then verify the wallet-signed XDR matches
+  // before allowing it to reach the network. Blocking mismatches throw here;
+  // the caller's existing error handling surfaces them to the user.
+  // Field access is defensive: a prepared Transaction always carries these,
+  // but we treat any missing field as "unknown" (skip) rather than crash.
+  const preparedOps = prepared.operations ?? [];
+  const intent = {
+    sourceAccount: prepared.source ?? "",
+    fee: prepared.fee ?? "0",
+    operationCount: preparedOps.length,
+    operationTypes: preparedOps.map((op) => op.type),
+    timebounds: prepared.timeBounds
+      ? {
+          minTime: String(prepared.timeBounds.minTime),
+          maxTime: String(prepared.timeBounds.maxTime),
+        }
+      : null,
+  };
 
-    const signedXdr = await signTransaction(prepared.toXDR());
-    const signedTx = TransactionBuilder.fromXDR(signedXdr, networkPassphrase);
+  const signedXdr = await signTransaction(prepared.toXDR());
+  const signedTx = TransactionBuilder.fromXDR(signedXdr, networkPassphrase);
 
-    const verifier = new TransactionVerifier(networkPassphrase);
-    const verification = verifier.verify(signedXdr, intent);
+  const verifier = new TransactionVerifier(networkPassphrase);
+  const verification = verifier.verify(signedXdr, intent);
 
-    if (verification.errors.length > 0) {
-      throw new Error(
-        `Transaction verification failed: ${verification.errors.join("; ")}. ` +
-          "The signed transaction does not match what the app requested. " +
-          "If this is unexpected, you may be using a compromised wallet.",
-      );
-    }
+  if (verification.errors.length > 0) {
+    throw new Error(
+      `Transaction verification failed: ${verification.errors.join("; ")}. ` +
+        "The signed transaction does not match what the app requested. " +
+        "If this is unexpected, you may be using a compromised wallet.",
+    );
+  }
 
-    const sent = await server.sendTransaction(signedTx);
+  const sent = await server.sendTransaction(signedTx);
 
-  if (sent?.status !== "ERROR" && (typeof sent?.hash !== "string" || !sent.hash.trim())) {
+  if (
+    sent?.status !== "ERROR" &&
+    (typeof sent?.hash !== "string" || !sent.hash.trim())
+  ) {
     // The RPC may have accepted the write. Don't throw a retryable exception,
     // poll without a hash, or record an interaction that can't be verified.
-    return { status: "ERROR", errorResult: "Invalid submit response: missing transaction hash. Check transaction history before retrying." };
+    return {
+      status: "ERROR",
+      errorResult:
+        "Invalid submit response: missing transaction hash. Check transaction history before retrying.",
+    };
   }
 
   if (sent.hash) {
@@ -483,7 +550,9 @@ async function submitWriteContract(
         method,
       });
     }
-    throw new Error(sent.errorResult?.toXDR().toString() ?? "Contract invocation failed.");
+    throw new Error(
+      sent.errorResult?.toXDR().toString() ?? "Contract invocation failed.",
+    );
   }
 
   if (sent.status === "PENDING") {
@@ -505,7 +574,9 @@ async function submitWriteContract(
         return {
           status: "SUCCESS",
           hash: sent.hash,
-          data: txStatus.returnValue ? scValToNative(txStatus.returnValue) : undefined,
+          data: txStatus.returnValue
+            ? scValToNative(txStatus.returnValue)
+            : undefined,
         };
       }
 
@@ -520,7 +591,10 @@ async function submitWriteContract(
         let errorResult = "Transaction failed.";
         if (txStatus.errorResultXdr) {
           try {
-            const resultXdr = xdr.TransactionResult.fromXDR(txStatus.errorResultXdr, "base64");
+            const resultXdr = xdr.TransactionResult.fromXDR(
+              txStatus.errorResultXdr,
+              "base64",
+            );
             const code = resultXdr.result().switch().name;
             if (code === "txTooLate") {
               errorResult = "timeout";
@@ -595,7 +669,10 @@ export function getExplorerTxUrl(txHash: string): string {
 }
 
 export function getExplorerAccountUrl(address: string): string {
-  const base = getNetworkConfig(getActiveNetwork()).explorerUrl.replace('/tx', '/contract');
+  const base = getNetworkConfig(getActiveNetwork()).explorerUrl.replace(
+    "/tx",
+    "/contract",
+  );
   return `${base}/${address}`;
 }
 
@@ -618,47 +695,75 @@ export function isValidStellarAddress(address: string): boolean {
 // ─── Contract Error Parser (Issue #620) ──────────────────────────────────────
 
 /** Recognize explicit codes before looking at a narrowly matched legacy message. */
-export function parseContractError(error: unknown, currentBalance?: string): string {
-  const raw = error instanceof Error
-    ? error.message
-    : error && typeof error === "object" && "message" in error && typeof error.message === "string"
+export function parseContractError(
+  error: unknown,
+  currentBalance?: string,
+): string {
+  const raw =
+    error instanceof Error
       ? error.message
-      : String(error ?? "Unknown error");
+      : error &&
+          typeof error === "object" &&
+          "message" in error &&
+          typeof error.message === "string"
+        ? error.message
+        : String(error ?? "Unknown error");
   const message = raw.trim();
   function field(value: unknown, name: string): unknown {
-    return typeof value === "object" && value !== null ? Reflect.get(value, name) : undefined;
+    return typeof value === "object" && value !== null
+      ? Reflect.get(value, name)
+      : undefined;
   }
 
   const cause = field(error, "cause");
   const code = field(error, "code") ?? field(cause, "code");
   const name = field(error, "name");
-  const status = field(error, "status") ?? field(field(error, "response"), "status");
-  const resultCodes = field(field(field(field(error, "response"), "data"), "extras"), "result_codes");
+  const status =
+    field(error, "status") ?? field(field(error, "response"), "status");
+  const resultCodes = field(
+    field(field(field(error, "response"), "data"), "extras"),
+    "result_codes",
+  );
   const txCode = field(resultCodes, "transaction");
   const opCodes = field(resultCodes, "operations");
 
   function balanceMessage(): string {
     return currentBalance !== undefined
-      ? "Insufficient balance. Your current balance is " + currentBalance + " XLM. Please add funds and try again."
+      ? "Insufficient balance. Your current balance is " +
+          currentBalance +
+          " XLM. Please add funds and try again."
       : "Insufficient balance. Please add funds to your wallet and try again.";
   }
 
-  const feeMessage = "Transaction fee is too low. Please try again — the fee will be adjusted automatically.";
-  const timeoutMessage = "The transaction timed out. Please check your network connection and try again.";
-  const networkMessage = "Network error. Please check your connection and try again.";
+  const feeMessage =
+    "Transaction fee is too low. Please try again — the fee will be adjusted automatically.";
+  const timeoutMessage =
+    "The transaction timed out. Please check your network connection and try again.";
+  const networkMessage =
+    "Network error. Please check your connection and try again.";
 
   // Provider/SDK codes win over potentially unrelated prose.
   if (code === 4001 || code === "4001" || code === "ACTION_REJECTED") {
     return "Transaction was cancelled.";
   }
-  if (code === "op_underfunded" || (Array.isArray(opCodes) && opCodes.includes("op_underfunded"))) {
+  if (
+    code === "op_underfunded" ||
+    (Array.isArray(opCodes) && opCodes.includes("op_underfunded"))
+  ) {
     return balanceMessage();
   }
-  if (code === "tx_insufficient_fee" || txCode === "tx_insufficient_fee") return feeMessage;
-  if (name === "TimeoutError" || code === "ETIMEDOUT" || code === "UND_ERR_CONNECT_TIMEOUT" || status === 504) {
+  if (code === "tx_insufficient_fee" || txCode === "tx_insufficient_fee")
+    return feeMessage;
+  if (
+    name === "TimeoutError" ||
+    code === "ETIMEDOUT" ||
+    code === "UND_ERR_CONNECT_TIMEOUT" ||
+    status === 504
+  ) {
     return timeoutMessage;
   }
-  if (code === "ECONNREFUSED" || code === "ECONNRESET" || code === "ENOTFOUND") return networkMessage;
+  if (code === "ECONNREFUSED" || code === "ECONNRESET" || code === "ENOTFOUND")
+    return networkMessage;
 
   const description = describeContractError(message);
   if (description && contractErrorFor(description.code)) {
@@ -672,27 +777,50 @@ export function parseContractError(error: unknown, currentBalance?: string): str
   ) {
     return balanceMessage();
   }
-  if (/^(?:tx_insufficient_fee|insufficient fee)[.!]?$/i.test(message)) return feeMessage;
-  if (/^(?:user (?:declined|rejected)(?: the request)?|transaction (?:was )?cancelled)[.!]?$/i.test(message)) {
+  if (/^(?:tx_insufficient_fee|insufficient fee)[.!]?$/i.test(message))
+    return feeMessage;
+  if (
+    /^(?:user (?:declined|rejected)(?: the request)?|transaction (?:was )?cancelled)[.!]?$/i.test(
+      message,
+    )
+  ) {
     return "Transaction was cancelled.";
   }
-  if (/^(?:please )?connect (?:your )?freighter(?: wallet)?(?: before calling contract| and try again)?[.!]?$/i.test(message)) {
+  if (
+    /^(?:please )?connect (?:your )?freighter(?: wallet)?(?: before calling contract| and try again)?[.!]?$/i.test(
+      message,
+    )
+  ) {
     return "Please connect your Freighter wallet and try again.";
   }
   if (/failed after \d+ attempts(?:[.:]|$)/i.test(message)) {
     return "The network request failed after several retries. Please wait a moment and try again.";
   }
-  if (/^(?:contract call )?circuit breaker (?:is )?(?:open|tripped)(?:[.:]|$)/i.test(message)) {
+  if (
+    /^(?:contract call )?circuit breaker (?:is )?(?:open|tripped)(?:[.:]|$)/i.test(
+      message,
+    )
+  ) {
     return "Too many RPC failures — contract calls are paused briefly. Please wait and retry.";
   }
-  if (/^(?:(?:the )?(?:transaction|request|rpc call) )?(?:timed out|timeout|gateway timeout)(?:[.:]|$| after\b)/i.test(message)) {
+  if (
+    /^(?:(?:the )?(?:transaction|request|rpc call) )?(?:timed out|timeout|gateway timeout)(?:[.:]|$| after\b)/i.test(
+      message,
+    )
+  ) {
     return timeoutMessage;
   }
-  if (/^(?:network error|failed to fetch|fetch failed|load failed|(?:connect )?econnrefused)(?:[.:]|$)/i.test(message)) {
+  if (
+    /^(?:network error|failed to fetch|fetch failed|load failed|(?:connect )?econnrefused)(?:[.:]|$)/i.test(
+      message,
+    )
+  ) {
     return networkMessage;
   }
 
-  return message.replace(/[A-Za-z0-9+/]{60,}={0,2}/g, "[data]").slice(0, 200) ||
-    "Transaction failed. Please try again.";
+  return (
+    message.replace(/[A-Za-z0-9+/]{60,}={0,2}/g, "[data]").slice(0, 200) ||
+    "Transaction failed. Please try again."
+  );
 }
 // ─────────────────────────────────────────────────────────────────────────────

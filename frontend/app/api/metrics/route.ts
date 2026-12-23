@@ -45,7 +45,8 @@ function isAuthorized(request: Request): boolean {
 }
 
 function num(value: unknown): number | null {
-  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) return null;
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0)
+    return null;
   return value;
 }
 
@@ -74,7 +75,13 @@ function ingest(sample: Sample) {
       return;
     case "contract_tx": {
       const outcome = sample.outcome;
-      if (outcome !== "success" && outcome !== "error") return;
+      if (
+        outcome !== "success" &&
+        outcome !== "pending" &&
+        outcome !== "error" &&
+        outcome !== "unknown"
+      )
+        return;
       const method = str(sample.method).trim();
       const network = str(sample.network).trim();
       if (!method || !network) return;

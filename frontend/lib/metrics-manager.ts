@@ -41,5 +41,13 @@ export function createMetricsClient<Sample>({
     }
   }
 
-  return { flush, report };
+  function reset() {
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      timer = undefined;
+    }
+    queue = [];
+  }
+
+  return { flush, report, reset };
 }

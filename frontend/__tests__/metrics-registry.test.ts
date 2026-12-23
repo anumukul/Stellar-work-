@@ -25,14 +25,18 @@ describe("metrics registry", () => {
 
     const output = renderMetrics();
     expect(output).toContain("# TYPE stellarwork_page_views_total counter");
-    expect(output).toContain('stellarwork_page_views_total{path="/dashboard"} 2');
+    expect(output).toContain(
+      'stellarwork_page_views_total{path="/dashboard"} 2',
+    );
   });
 
   it("renders histogram buckets, sum and count", () => {
     recordWebVital("lcp", 150, "/");
 
     const output = renderMetrics();
-    expect(output).toContain("# TYPE stellarwork_web_vital_milliseconds histogram");
+    expect(output).toContain(
+      "# TYPE stellarwork_web_vital_milliseconds histogram",
+    );
     expect(output).toContain(
       'stellarwork_web_vital_milliseconds_bucket{le="100",metric="lcp",path="/"} 0',
     );
@@ -42,13 +46,19 @@ describe("metrics registry", () => {
     expect(output).toContain(
       'stellarwork_web_vital_milliseconds_bucket{le="+Inf",metric="lcp",path="/"} 1',
     );
-    expect(output).toContain('stellarwork_web_vital_milliseconds_sum{metric="lcp",path="/"} 150');
-    expect(output).toContain('stellarwork_web_vital_milliseconds_count{metric="lcp",path="/"} 1');
+    expect(output).toContain(
+      'stellarwork_web_vital_milliseconds_sum{metric="lcp",path="/"} 150',
+    );
+    expect(output).toContain(
+      'stellarwork_web_vital_milliseconds_count{metric="lcp",path="/"} 1',
+    );
   });
 
   it("splits contract transactions by outcome and records latency", () => {
     recordContractTx("post_job", "success", "testnet", 1200);
     recordContractTx("post_job", "error", "testnet", 800);
+    recordContractTx("post_job", "pending", "testnet", 300);
+    recordContractTx("post_job", "unknown", "testnet", 200);
     recordContractTx("get_job", "success", "testnet", 90, "read");
 
     const output = renderMetrics();
@@ -59,34 +69,72 @@ describe("metrics registry", () => {
       'stellarwork_contract_tx_total{call_type="write",method="post_job",network="testnet",outcome="error"} 1',
     );
     expect(output).toContain(
+      'stellarwork_contract_tx_total{call_type="write",method="post_job",network="testnet",outcome="pending"} 1',
+    );
+    expect(output).toContain(
+      'stellarwork_contract_tx_total{call_type="write",method="post_job",network="testnet",outcome="unknown"} 1',
+    );
+    expect(output).toContain(
       'stellarwork_contract_tx_total{call_type="read",method="get_job",network="testnet",outcome="success"} 1',
     );
     expect(output).toContain(
-      'stellarwork_contract_tx_duration_milliseconds_count{call_type="write",method="post_job",network="testnet"} 2',
+      'stellarwork_contract_tx_duration_milliseconds_count{call_type="write",method="post_job",network="testnet"} 4',
     );
   });
 
   it("retains read call labels through the browser ingestion route", async () => {
     vi.stubEnv("METRICS_ENABLED", "true");
     try {
-      const response = await POST(new Request("http://localhost/api/metrics", {
-        method: "POST",
-        body: JSON.stringify({
-          samples: [{
-            type: "contract_tx", method: "get_job", network: "testnet",
-            outcome: "success", durationMs: 42, callType: "read",
-          }, {
-            type: "contract_tx", method: "post_job", network: "testnet",
-            outcome: "error", durationMs: 80,
-          }],
+      const response = await POST(
+        new Request("http://localhost/api/metrics", {
+          method: "POST",
+          body: JSON.stringify({
+            samples: [
+              {
+                type: "contract_tx",
+                method: "get_job",
+                network: "testnet",
+                outcome: "success",
+                durationMs: 42,
+                callType: "read",
+              },
+              {
+                type: "contract_tx",
+                method: "post_job",
+                network: "testnet",
+                outcome: "error",
+                durationMs: 80,
+              },
+              {
+                type: "contract_tx",
+                method: "post_job",
+                network: "testnet",
+                outcome: "pending",
+                durationMs: 100,
+              },
+              {
+                type: "contract_tx",
+                method: "post_job",
+                network: "testnet",
+                outcome: "unknown",
+                durationMs: 110,
+              },
+            ],
+          }),
         }),
-      }));
+      );
       expect(response.status).toBe(204);
       expect(renderMetrics()).toContain(
         'stellarwork_contract_tx_total{call_type="read",method="get_job",network="testnet",outcome="success"} 1',
       );
       expect(renderMetrics()).toContain(
         'stellarwork_contract_tx_total{call_type="write",method="post_job",network="testnet",outcome="error"} 1',
+      );
+      expect(renderMetrics()).toContain(
+        'stellarwork_contract_tx_total{call_type="write",method="post_job",network="testnet",outcome="pending"} 1',
+      );
+      expect(renderMetrics()).toContain(
+        'stellarwork_contract_tx_total{call_type="write",method="post_job",network="testnet",outcome="unknown"} 1',
       );
     } finally {
       vi.unstubAllEnvs();
@@ -97,8 +145,12 @@ describe("metrics registry", () => {
     recordLayoutShift(0.04, "/");
 
     const output = renderMetrics();
-    expect(output).toContain('stellarwork_layout_shift_score_bucket{le="0.05",path="/"} 1');
-    expect(output).toContain('stellarwork_layout_shift_score_bucket{le="0.01",path="/"} 0');
+    expect(output).toContain(
+      'stellarwork_layout_shift_score_bucket{le="0.05",path="/"} 1',
+    );
+    expect(output).toContain(
+      'stellarwork_layout_shift_score_bucket{le="0.01",path="/"} 0',
+    );
   });
 
   it("strips characters that would break the exposition format", () => {
@@ -120,18 +172,26 @@ describe("metrics registry", () => {
       recordPageView(`/job/${id}`);
     }
     for (let i = 1; i <= 50; i++) {
-      recordPageView(`/profile/GBZXN7PIRZGNMHGA728R46OHAZSEINQU2Y2355GY25WUVFYZQGASB5ES${i}`);
+      recordPageView(
+        `/profile/GBZXN7PIRZGNMHGA728R46OHAZSEINQU2Y2355GY25WUVFYZQGASB5ES${i}`,
+      );
     }
 
     const output = renderMetrics();
     // All 100 job paths should collapse to exactly one series
-    expect(output).toContain('stellarwork_page_views_total{path="/job/[id]"} 100');
+    expect(output).toContain(
+      'stellarwork_page_views_total{path="/job/[id]"} 100',
+    );
     // All 50 profile paths should collapse to exactly one series
-    expect(output).toContain('stellarwork_page_views_total{path="/profile/[id]"} 50');
+    expect(output).toContain(
+      'stellarwork_page_views_total{path="/profile/[id]"} 50',
+    );
 
     // And new normal routes remain recordable without capacity exhaustion
     recordPageView("/settings");
-    expect(renderMetrics()).toContain('stellarwork_page_views_total{path="/settings"} 1');
+    expect(renderMetrics()).toContain(
+      'stellarwork_page_views_total{path="/settings"} 1',
+    );
   });
 
   it("groups locale-prefixed routes and dynamic message addresses", () => {
@@ -146,8 +206,12 @@ describe("metrics registry", () => {
     recordPageView("/es/messages/ADDRESS2");
 
     const output = renderMetrics();
-    expect(output).toContain('stellarwork_page_views_total{path="/job/[id]"} 2');
-    expect(output).toContain('stellarwork_page_views_total{path="/profile/[id]"} 2');
+    expect(output).toContain(
+      'stellarwork_page_views_total{path="/job/[id]"} 2',
+    );
+    expect(output).toContain(
+      'stellarwork_page_views_total{path="/profile/[id]"} 2',
+    );
     expect(output).toContain(
       'stellarwork_page_views_total{path="/messages/[address]"} 2',
     );
@@ -160,12 +224,16 @@ describe("metrics registry", () => {
     // Attempt to submit two huge numbers that would cause Number.MAX_VALUE overflow
     recordWebVital("lcp", Number.MAX_VALUE, "/");
     recordWebVital("lcp", 1e12, "/"); // Above ceiling
-    recordWebVital("lcp", 500, "/");  // Normal sample
+    recordWebVital("lcp", 500, "/"); // Normal sample
 
     const output = renderMetrics();
     expect(output).not.toContain("Infinity");
-    expect(output).toContain('stellarwork_web_vital_milliseconds_sum{metric="lcp",path="/"} 500');
-    expect(output).toContain('stellarwork_web_vital_milliseconds_count{metric="lcp",path="/"} 1');
+    expect(output).toContain(
+      'stellarwork_web_vital_milliseconds_sum{metric="lcp",path="/"} 500',
+    );
+    expect(output).toContain(
+      'stellarwork_web_vital_milliseconds_count{metric="lcp",path="/"} 1',
+    );
   });
 
   // ── BUG-80: Active Sessions Gauge & Inactivity Expiry ───────────────────────

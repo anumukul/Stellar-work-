@@ -11,7 +11,7 @@ import { routing } from "@/i18n/routing";
 export const WEB_VITALS = ["lcp", "inp", "fcp", "ttfb"] as const;
 export type WebVitalName = (typeof WEB_VITALS)[number];
 
-export type TxOutcome = "success" | "error";
+export type TxOutcome = "success" | "pending" | "error" | "unknown";
 
 /** Cap on distinct label combinations per metric, so untrusted labels can't grow memory without bound. */
 const MAX_SERIES_PER_METRIC = 500;
@@ -318,7 +318,10 @@ export function recordRpcError(kind: string, network: string) {
 }
 
 export function recordClientError(kind: string, path: string) {
-  incCounter(clientErrors, { kind: sanitizeLabel(kind), path: normalizePath(path) });
+  incCounter(clientErrors, {
+    kind: sanitizeLabel(kind),
+    path: normalizePath(path),
+  });
 }
 
 export function recordCspViolation(
