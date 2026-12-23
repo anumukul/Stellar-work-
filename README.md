@@ -252,6 +252,10 @@ soroban contract invoke \
 - Contract upgrade mechanism with 24-hour timelock
 - Contract unit tests for core paths
 - Core pages: `/`, `/post-job`, `/job/[id]`, `/dashboard`, `/admin`, `/disputes`, `/profile/[address]`
+- Hydration warnings suppressed only on theme-affected nodes, not the root `<html>`
+- Service worker caches only validated successful responses, skipping opaque/error entries
+- Offline indicator syncs with browser connectivity on mount and via online/offline events
+- Wallet network switches persist and verify selection before reloading
 
 ## Environment Configuration
 
