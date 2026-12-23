@@ -4,6 +4,8 @@ export const dynamic = "force-dynamic";
 
 /** Maximum allowed payload size for a CSP report (16 KB). */
 const MAX_BODY_BYTES = 16 * 1024;
+/** Maximum number of CSP reports accepted in one request. */
+const MAX_REPORTS_PER_REQUEST = 100;
 const MAX_LOG_FIELD_LENGTH = 200;
 
 /**
@@ -120,6 +122,10 @@ export async function POST(request: Request): Promise<Response> {
   const reports: CspReportPayload[] = Array.isArray(parsed)
     ? parsed
     : [parsed as CspReportPayload];
+
+  if (reports.length > MAX_REPORTS_PER_REQUEST) {
+    return new Response("Too Many Reports", { status: 413 });
+  }
 
   let ingestedCount = 0;
 
